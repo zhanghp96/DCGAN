@@ -38,6 +38,11 @@ class DCGAN(object):
         self.g_bn2 = batch_norm(name="g_bn2")
         if not self.y_dim:
             self.g_bn3 = batch_norm(name='g_bn3')
+
+        self.d_bn1 = batch_norm(name='d_bn1')
+        self.d_bn2 = batch_norm(name='d_bn2')
+        if not self.y_dim:
+            self.d_bn3 = batch_norm(name='d_bn3')
         
 
         if dataset_name == 'mnist':
@@ -47,7 +52,7 @@ class DCGAN(object):
             data_path = os.path.join(self.data_dir, self.data_name, self.input_fname_pattern)
             self.data = glob(data_path) #data store the dir
             if len(self.data) == 0:
-                raise Exception("[!]No data found in '" + data_path + "'")894
+                raise Exception("[!]No data found in '" + data_path + "'")
             np.random.shuffle(self.data)
             imreadImg = imread(self.data[0])
             if len(imreadImg.shape) >= 3:
@@ -111,7 +116,7 @@ class DCGAN(object):
 
         t_vars = tf.trainable_variables()
         self.d_vars = [for var in t_vars if 'd_' in var.name]
-        self_g_vars = [for var in t_vars if 'g_' in var.name]
+        self.g_vars = [for var in t_vars if 'g_' in var.name]
 
         self.saver = tf.train.Saver
 
@@ -153,9 +158,37 @@ class DCGAN(object):
                 pass
 
 
-    def discriminator(self, image, y=None, result=False):
+    def discriminator(self, image, y=None, reuse=False):
         with tf.variable_scope("discriminator") as scope:
+            if reuse:
+                scope.reuse_variables()
             
+            if not self.y_dim:
+                h0 = lrelu(conv2d(image, self.df_dim, name="d_h0_conv"))
+                h1 = lrelu(self.d_bn1(conv2d(h0, self.df_dim*2, name='d_h1_conv')))
+                h2 = lrelu(self.d_bn2(conv2d(h1, self.df_dim*4, name='d_h2_conv')))
+                h3 = lrelu(self.d_bn3(conv2d(h2, self.df_dim*8, name='d_h3_conv')))
+                h4 = linear(tf.reshape(h3, [self.batch_size, -1]), 1, 'd_h4_lin')
+            
+                return tf.nn.sigmoid(h4), h4
+
+            else:
+                yb = tf.reshape(y, [self.batch_size, 1, 1, self.y_dim])
+                x = conv_cond_concat(image, yb)
+
+                h0 = lrelu(conv2d(x, self.c_dim + self.y_dim, name='d_h0_conv'))
+                h0 = conv_cond_concat(h0, yb)
+
+                h1 = lrelu(self.d_bn1(conv2d(h0, self.df_dim + self.y_dim, name='d_h1_conv')))
+                h1 = tf.reshape(h1, [self.batch_size, -1])      
+                h1 = concat([h1, y], 1)
+        
+                h2 = lrelu(self.d_bn2(linear(h1, self.dfc_dim, 'd_h2_lin')))
+                h2 = concat([h2, y], 1)
+
+                h3 = linear(h2, 1, 'd_h3_lin')
+        
+                return tf.nn.sigmoid(h3), h3
 
     def train(self, config):
         pass
